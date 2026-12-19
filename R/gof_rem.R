@@ -86,6 +86,12 @@ gof_rem <- function(fit, term,
   if (!inherits(fit, "amorem_rem") || !identical(fit$method, "gam")) {
     stop("`fit` must be a rem() fit with method = \"gam\".")
   }
+  if (identical(fit$design, "risk_set")) {
+    stop("gof_rem() works on the one-control fit (degenerate logistic ",
+         "regression on wide data); this fit uses several controls per case ",
+         "through mgcv's cox.ph family. Refit on widen_case_control(data) to ",
+         "test it.")
+  }
   if (!is.character(term) || length(term) != 1L) {
     stop("`term` must be a single covariate name.")
   }

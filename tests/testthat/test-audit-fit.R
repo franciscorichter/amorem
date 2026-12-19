@@ -179,11 +179,11 @@ test_that("re(x) with a single column is an error", {
 
 # ---- 24: gam on long data with several controls ---------------------------
 
-test_that("gam on long data with several controls warns and points to clogit", {
+test_that("gam on long data with several controls fits every control", {
   skip_if_not_installed("mgcv")
   cc <- .audit_cc(m = 3L)
-  expect_warning(suppressMessages(rem(~ x1, data = cc, stratum = "strat")),
-                 "only the first control.*clogit")
+  expect_no_warning(f <- suppressMessages(rem(~ x1, data = cc, stratum = "strat")))
+  expect_identical(f$design, "risk_set")
   cc1 <- .audit_cc(m = 2L)
   expect_no_warning(suppressMessages(rem(~ x1, data = cc1, stratum = "strat")))
 })

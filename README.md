@@ -36,8 +36,10 @@ all there.
 - **Statistics** — `endogenous_features()` (timing, closure and balance
   effects of Juozaitienė & Wit) and `hyperedge_features()`.
 - **Estimation** — `rem()` with three backends: `clogit` (conditional-logistic
-  partial likelihood), `gam` (one-control binomial form with smooth,
-  time-varying and random effects: `tv()`, `nl()`, `tvnl()`, `re()`), and `nn`
+  partial likelihood), `gam` (smooth, time-varying and random effects:
+  `tv()`, `nl()`, `tvnl()`, `re()`; the one-control binomial form on wide
+  data, and mgcv's stratified `cox.ph` fit on every control of a long
+  case-k-control table), and `nn`
   (neural or additive-spline scorer; `nn_uncertainty()` gives bootstrap bands,
   and `nn_control(engine = "torch")` is optional).
 - **Model comparison and fit** — `compare_models()` and its `_global` /

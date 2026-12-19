@@ -12,7 +12,13 @@
 #'     design (Boschi, Lerner & Wit 2025): the response is a constant 1 and the
 #'     linear predictor is built from event-minus-control differences. Supports
 #'     smooth time-varying (`tv`), non-linear (`nl`) and time-varying
-#'     non-linear (`tvnl`) effects via [mgcv::gam()].}
+#'     non-linear (`tvnl`) effects via [mgcv::gam()]. Long data with several
+#'     controls per case are instead fitted on every control with mgcv's
+#'     [mgcv::cox.ph()] family: the stratified partial likelihood with one
+#'     stratum per case and its controls, which with one event per stratum is
+#'     the exact conditional logistic likelihood (for linear terms it equals
+#'     `clogit`). Smooth and random-effect terms are then evaluated at each
+#'     row's own covariate values and time (see *Risk-set fits*).}
 #'   \item{`"clogit"`}{Conditional logistic regression on a case-k-control
 #'     design via [survival::clogit()] (linear terms only). The case/control
 #'     strata are taken from `stratum`, or derived as `cumsum(case == 1)` when
@@ -70,6 +76,24 @@
 #' resolved like a linear term (an event-minus-control difference: column `o`,
 #' else `d_o`, else `o_ev - o_nv`). The `nn` method does not take offsets.
 #'
+#' @section Risk-set fits:
+#' When `method = "gam"` receives long data (a 0/1 indicator column `event` or
+#' `IS_OBSERVED`, or the column named by `case`) in which some stratum has more
+#' than one control, `rem()` fits the model on every row with
+#' `mgcv::gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)`, a
+#' constant `t`, rather than widening the data. Each row holds its own values:
+#' a linear term `x` reads column `x`, `nl(x)` is `s(x)` (on `transform_x` when
+#' present), `tv(x)` is `s(time, by = x)` at the row's own time (so
+#' time-shifted controls need no special columns), `tvnl(x)` is `te(time, x)`
+#' (on `transformed_time` when present), `re(x)` is `s(x, bs = "re")`, and
+#' `offset(o)` reads column `o`. Using every control lowers the variance of the
+#' estimates relative to the one-control fit; the cost is time, since the
+#' cox.ph family is slower than the logistic fit on wide data. A stratum with
+#' more than one event is handled with the Breslow approximation (with a
+#' warning); a stratum without an event contributes nothing. [gof_rem()] does
+#' not take these fits. Long data with one control per case are widened and
+#' fitted as before.
+#'
 #' @section Column resolution:
 #' For a covariate `x`, the event/control difference is taken from column `x`,
 #' else `d_x`, else `x_ev - x_nv`. Non-linear terms use `transform_x_ev` /
@@ -92,16 +116,16 @@
 #'   `gam` method; long with a case indicator and stratum for `clogit`). For
 #'   `method = "gam"`, long case-control input (a `event`/`IS_OBSERVED`
 #'   indicator with control rows) is detected and widened automatically via
-#'   [widen_case_control()], with a message. The `gam` design pairs each case
-#'   with one control, so widening keeps the first control of each stratum;
-#'   when a stratum has several controls `rem()` warns, and
-#'   `method = "clogit"` uses them all.
+#'   [widen_case_control()], with a message, when each case has one control;
+#'   when some case has several controls the data are fitted in long form on
+#'   every control (see *Risk-set fits*).
 #' @param method Estimation backend; see *Description*.
-#' @param case Optional name of the 0/1 event-indicator column for the `clogit`
-#'   and `nn` backends. If `NULL` (default), the indicator is taken from the
-#'   formula's left-hand side (e.g. `event ~ x`). Ignored by the `gam` method.
+#' @param case Optional name of the 0/1 event-indicator column. For `clogit`
+#'   and `nn`, if `NULL` (default) the indicator is taken from the formula's
+#'   left-hand side (e.g. `event ~ x`). For `gam`, it marks the data as long
+#'   case-control input; if `NULL`, a column `event` or `IS_OBSERVED` does.
 #' @param stratum Name of the column grouping each case with its controls,
-#'   for `clogit` and `nn`. When `NULL`, a column named `stratum` (as written
+#'   for `clogit`, `nn` and long input to `gam`. When `NULL`, a column named `stratum` (as written
 #'   by [sample_non_events()]) is used if present; otherwise the strata are
 #'   derived as `cumsum(case == 1)`.
 #' @param time Name of the time column, required for `tv` / `tvnl` terms.
@@ -127,13 +151,15 @@
 #'   the `method`, the original `formula`, the parsed `terms`, the number of
 #'   rows used by the fit `n` and, for `gam` and `clogit`, the logical vector
 #'   `rows` marking which rows of `data` (after widening, for `gam`) the fit
-#'   used. `clogit` and `nn` fits also store the resolved event-indicator
-#'   column `case` and the `stratum` argument. Has [summary()], [coef()],
+#'   used. `clogit` and `nn` fits, and `gam` risk-set fits, also store the
+#'   resolved event-indicator column `case` and the `stratum` argument; a
+#'   risk-set fit has `design = "risk_set"`. Has [summary()], [coef()],
 #'   [plot()], [logLik()] and [predict()] methods. For `gam` fits,
 #'   `predict(fit, newdata)` takes wide data in the form `rem()` accepts
 #'   (the columns named in *Column resolution*) and returns the linear
-#'   predictor of each row, event minus control; further arguments go to
-#'   [mgcv::predict.gam()]. For `clogit` and `nn` fits, `predict()` passes
+#'   predictor of each row, event minus control; for a risk-set fit it takes
+#'   long data and returns the linear predictor of each case or control row.
+#'   Further arguments go to [mgcv::predict.gam()]. For `clogit` and `nn` fits, `predict()` passes
 #'   its arguments to the fitted model's own method.
 #'
 #' @seealso [compare_models_smooth()] (superseded), [simulate_relational_events()]
@@ -255,30 +281,36 @@ rem <- function(formula, data,
          "Install it with install.packages(\"mgcv\").")
   }
 
-  # Guard against long-format data reaching the wide `gam` backend (issue #93).
-  # The gam design is case-1-control: one row per case, each covariate supplied
-  # as an event-minus-control difference. If a 0/1 indicator column
-  # (`event`/`IS_OBSERVED`) with control rows is present, `data` is a long
-  # case-control log; fitting it directly would silently misread the raw
-  # per-row covariate values as differences. Auto-widen (loudly) instead.
-  ind_cand <- intersect(c("event", "IS_OBSERVED"), names(data))
+  # Long case-control input (a 0/1 indicator column with control rows; issue
+  # #93). With one control per stratum the model is the degenerate logistic
+  # regression on event-minus-control differences, so the data are widened.
+  # With several controls per stratum the conditional likelihood is fitted on
+  # every row through mgcv's cox.ph family (stratified Cox partial likelihood,
+  # one stratum per case and its controls), so no control is dropped.
+  ind_cand <- if (!is.null(case)) case else intersect(c("event", "IS_OBSERVED"), names(data))
   if (length(ind_cand)) {
     ind <- ind_cand[1L]
-    iv <- tryCatch(.as_event01(data[[ind]], ind), error = function(e) NULL)
+    iv <- if (is.null(data[[ind]])) NULL else
+      tryCatch(.as_event01(data[[ind]], ind), error = function(e) NULL)
+    if (!is.null(case) && is.null(iv)) {
+      stop("case column '", case, "' not found in `data` or not a 0/1 indicator.")
+    }
     if (!is.null(iv) && any(!is.na(iv) & iv == 0L)) {
-      message("rem(method = \"gam\"): `data` looks long-format (column '", ind,
-              "' contains control rows); widening it with ",
-              "widen_case_control() before fitting. Pass already-wide data ",
-              "(one row per case) to silence this.")
       st <- .derive_stratum(data, ind, stratum)
       n_ctrl <- tabulate(match(st[!is.na(iv) & iv == 0L], unique(st)),
                          nbins = length(unique(st)))
       if (any(n_ctrl > 1L)) {
-        warning("rem(method = \"gam\") uses one control per case: ",
-                sum(n_ctrl > 1L), " stratum/strata have more than one control ",
-                "and only the first control of each is used. Use ",
-                "method = \"clogit\" to use every control.", call. = FALSE)
+        message("rem(method = \"gam\"): long data with up to ", max(n_ctrl),
+                " controls per case; fitting every control through mgcv's ",
+                "cox.ph family (stratified partial likelihood). Pass wide data ",
+                "(widen_case_control()) for the faster one-control fit.")
+        return(.rem_fit_risk_set(formula, data, terms_info, offsets, iv, st,
+                                 ind, stratum, time, k, bs, gam_method))
       }
+      message("rem(method = \"gam\"): `data` looks long-format (column '", ind,
+              "' contains control rows); widening it with ",
+              "widen_case_control() before fitting. Pass already-wide data ",
+              "(one row per case) to silence this.")
       data <- widen_case_control(data, case = ind, stratum = stratum)
       stratum <- NULL
     }
@@ -305,6 +337,132 @@ rem <- function(formula, data,
          terms = terms_info, n = sum(rows), rows = rows, gam_formula = fm,
          time = time, offsets = offsets),
     class = "amorem_rem")
+}
+
+# Fit the gam backend on long data with several controls per stratum: the
+# stratified Cox partial likelihood of mgcv's cox.ph family, with a constant
+# event time and one stratum per case and its controls. With exactly one event
+# per stratum this is the exact conditional logistic likelihood (it equals
+# survival::clogit() for linear terms); smooth terms are evaluated row by row.
+.rem_fit_risk_set <- function(formula, data, terms_info, offsets, iv, st, ind,
+                              stratum, time, k, bs, gam_method) {
+  ok <- !is.na(iv)
+  n_ev <- tabulate(match(st[ok & iv == 1L], unique(st)), nbins = length(unique(st)))
+  if (any(n_ev > 1L)) {
+    warning(sum(n_ev > 1L), " stratum/strata hold more than one event; cox.ph ",
+            "treats them with the Breslow approximation to the conditional ",
+            "likelihood.", call. = FALSE)
+  }
+  if (any(n_ev == 0L)) {
+    message("rem(method = \"gam\"): ", sum(n_ev == 0L), " stratum/strata have ",
+            "no event and contribute nothing to the likelihood.")
+  }
+  des <- .rem_risk_set_design(data, terms_info, offsets, time = time, k = k, bs = bs)
+  df <- des$df
+  df$.t1 <- 1
+  df$.strat <- match(st, unique(st))
+  df$.w <- as.numeric(iv)
+  fm <- stats::as.formula(paste("cbind(.t1, .strat) ~",
+                                paste(des$rhs, collapse = " + ")))
+  gam_args <- list(formula = fm, family = mgcv::cox.ph(), data = df,
+                   weights = quote(.w))
+  if (!is.null(gam_method)) gam_args$method <- gam_method
+  fit <- tryCatch(do.call(mgcv::gam, gam_args), error = function(e) {
+    num <- names(df)[vapply(df, is.numeric, logical(1)) &
+                       !names(df) %in% c(".t1", ".strat", ".w", ".offset")]
+    rng <- vapply(df[num], function(x) diff(range(x, na.rm = TRUE)), numeric(1))
+    stop("The cox.ph risk-set fit failed (", conditionMessage(e), "). ",
+         "The partial likelihood exponentiates each row's linear predictor, ",
+         "so covariates with a wide range can overflow it",
+         if (length(rng)) paste0(" (widest: '", names(rng)[which.max(rng)],
+                                 "', range ", signif(max(rng), 3), ")") else "",
+         ". Transform them (e.g. log1p() of counts), lower `k`, or fit the ",
+         "one-control design on widen_case_control(data).", call. = FALSE)
+  })
+  rows <- .rem_rows_used(fit$na.action, nrow(data))
+  structure(
+    list(fit = fit, method = "gam", design = "risk_set", formula = formula,
+         terms = terms_info, n = sum(rows), rows = rows, gam_formula = fm,
+         time = time, offsets = offsets, case = ind, stratum = stratum,
+         levels = des$levels),
+    class = "amorem_rem")
+}
+
+# mgcv design for the risk-set fit: one row per case or control, each
+# covariate at its own value. Linear `x` reads column `x`; `nl(x)` is s(x)
+# (on `transform_x` when present); `tv(x)` is s(time, by = x) at the row's own
+# time; `tvnl(x)` is te(time, x) (on `transformed_time` when present); `re(x)`
+# is s(x, bs = "re"); `offset(o)` reads column `o`. `levels` codes re() columns
+# of new data with the fit's factor levels.
+.rem_risk_set_design <- function(data, terms_info, offsets = list(), time = NULL,
+                                 k = NULL, bs = NULL, levels = NULL) {
+  reserved <- c(".t1", ".strat", ".w", ".time", ".T", ".offset")
+  col <- function(v, what) {
+    x <- data[[v]]
+    if (is.null(x)) {
+      stop("Cannot find column '", v, "' for ", what, " in the long data ",
+           "(one row per case or control, each with its own value).")
+    }
+    x
+  }
+  get_time <- function(name) {
+    if (is.null(time)) stop("`time` (a column name) is required for tv/tvnl terms.")
+    as.numeric(col(name, "the time of tv/tvnl terms"))
+  }
+  smooth_args <- function(ti) {
+    a <- ti$args
+    if (is.null(a$k) && !is.null(k)) a$k <- k
+    if (is.null(a$bs) && !is.null(bs)) a$bs <- bs
+    if (!length(a)) return("")
+    paste0(", ", paste(names(a), vapply(a, .deparse_arg, character(1)),
+                       sep = " = ", collapse = ", "))
+  }
+  bt <- function(x) paste0("`", x, "`")
+  df <- list(); rhs <- character(0); lev_out <- list()
+  for (ti in terms_info) {
+    v <- ti$var
+    if (v %in% reserved) {
+      stop("Covariate name '", v, "' clashes with an internal column; ",
+           "please rename it in `data`.")
+    }
+    if (ti$type == "linear") {
+      df[[v]] <- as.numeric(col(v, paste0("linear term '", v, "'")))
+      rhs <- c(rhs, bt(v))
+    } else if (ti$type == "tv") {
+      df[[v]] <- as.numeric(col(v, paste0("tv(", v, ")")))
+      df[[".time"]] <- get_time(time)
+      rhs <- c(rhs, sprintf("s(%s, by = %s%s)", bt(".time"), bt(v), smooth_args(ti)))
+    } else if (ti$type %in% c("nl", "tvnl")) {
+      src <- if (!is.null(data[[paste0("transform_", v)]])) paste0("transform_", v) else v
+      df[[v]] <- as.numeric(col(src, paste0(ti$type, "(", v, ")")))
+      if (ti$type == "nl") {
+        rhs <- c(rhs, sprintf("s(%s%s)", bt(v), smooth_args(ti)))
+      } else {
+        df[[".T"]] <- if (!is.null(data[["transformed_time"]]))
+          as.numeric(data[["transformed_time"]]) else get_time(time)
+        rhs <- c(rhs, sprintf("te(%s, %s%s)", bt(".T"), bt(v), smooth_args(ti)))
+      }
+    } else if (ti$type == "re") {
+      g <- as.character(col(v, paste0("re(", v, ")")))
+      lev <- levels[[v]]
+      df[[v]] <- if (is.null(lev)) factor(g) else factor(g, levels = lev)
+      lev_out[[v]] <- levels(df[[v]])
+      rhs <- c(rhs, sprintf("s(%s, bs = \"re\")", bt(v)))
+    }
+  }
+  if (length(offsets)) {
+    off <- lapply(offsets, function(e) {
+      if (is.character(e) && length(e) == 1L) e <- as.name(e)
+      if (!is.name(e)) {
+        stop("method = \"gam\" takes offset(<column>) with a bare column ",
+             "name; compute `", deparse(e), "` as a column first.")
+      }
+      as.numeric(col(as.character(e), "the offset"))
+    })
+    df[[".offset"]] <- Reduce(`+`, off)
+    rhs <- c(rhs, "offset(.offset)")
+  }
+  list(df = as.data.frame(df, check.names = FALSE), rhs = rhs, levels = lev_out)
 }
 
 # Name of the event-indicator column: explicit `case`, else the formula's
@@ -540,6 +698,13 @@ predict.amorem_rem <- function(object, newdata, ...) {
     return(stats::predict(object$fit, newdata, ...))
   }
   if (!is.data.frame(newdata)) stop("`newdata` must be a data.frame.")
+  if (identical(object$design, "risk_set")) {
+    # Long data: the linear predictor of each case or control row.
+    des <- .rem_risk_set_design(newdata, object$terms, object$offsets,
+                                time = object$time, levels = object$levels)
+    df <- des$df; df$.t1 <- 1; df$.strat <- 1L; df$.w <- 1
+    return(stats::predict(object$fit, newdata = df, ...))
+  }
   # Build the internal design columns from the user's wide data, as rem() does.
   re_cols <- grep("^\\.RE_", names(object$fit$model), value = TRUE)
   lev <- lapply(object$fit$model[re_cols], levels)

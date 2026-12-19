@@ -25,19 +25,19 @@ rem(
 \code{gam} method; long with a case indicator and stratum for \code{clogit}). For
 \code{method = "gam"}, long case-control input (a \code{event}/\code{IS_OBSERVED}
 indicator with control rows) is detected and widened automatically via
-\code{\link[=widen_case_control]{widen_case_control()}}, with a message. The \code{gam} design pairs each case
-with one control, so widening keeps the first control of each stratum;
-when a stratum has several controls \code{rem()} warns, and
-\code{method = "clogit"} uses them all.}
+\code{\link[=widen_case_control]{widen_case_control()}}, with a message, when each case has one control;
+when some case has several controls the data are fitted in long form on
+every control (see \emph{Risk-set fits}).}
 
 \item{method}{Estimation backend; see \emph{Description}.}
 
-\item{case}{Optional name of the 0/1 event-indicator column for the \code{clogit}
-and \code{nn} backends. If \code{NULL} (default), the indicator is taken from the
-formula's left-hand side (e.g. \code{event ~ x}). Ignored by the \code{gam} method.}
+\item{case}{Optional name of the 0/1 event-indicator column. For \code{clogit}
+and \code{nn}, if \code{NULL} (default) the indicator is taken from the formula's
+left-hand side (e.g. \code{event ~ x}). For \code{gam}, it marks the data as long
+case-control input; if \code{NULL}, a column \code{event} or \code{IS_OBSERVED} does.}
 
 \item{stratum}{Name of the column grouping each case with its controls,
-for \code{clogit} and \code{nn}. When \code{NULL}, a column named \code{stratum} (as written
+for \code{clogit}, \code{nn} and long input to \code{gam}. When \code{NULL}, a column named \code{stratum} (as written
 by \code{\link[=sample_non_events]{sample_non_events()}}) is used if present; otherwise the strata are
 derived as \code{cumsum(case == 1)}.}
 
@@ -70,13 +70,15 @@ An object of class \code{"amorem_rem"}: a list with the fitted model (\verb{$fit
 the \code{method}, the original \code{formula}, the parsed \code{terms}, the number of
 rows used by the fit \code{n} and, for \code{gam} and \code{clogit}, the logical vector
 \code{rows} marking which rows of \code{data} (after widening, for \code{gam}) the fit
-used. \code{clogit} and \code{nn} fits also store the resolved event-indicator
-column \code{case} and the \code{stratum} argument. Has \code{\link[=summary]{summary()}}, \code{\link[=coef]{coef()}},
+used. \code{clogit} and \code{nn} fits, and \code{gam} risk-set fits, also store the
+resolved event-indicator column \code{case} and the \code{stratum} argument; a
+risk-set fit has \code{design = "risk_set"}. Has \code{\link[=summary]{summary()}}, \code{\link[=coef]{coef()}},
 \code{\link[=plot]{plot()}}, \code{\link[=logLik]{logLik()}} and \code{\link[=predict]{predict()}} methods. For \code{gam} fits,
 \code{predict(fit, newdata)} takes wide data in the form \code{rem()} accepts
 (the columns named in \emph{Column resolution}) and returns the linear
-predictor of each row, event minus control; further arguments go to
-\code{\link[mgcv:predict.gam]{mgcv::predict.gam()}}. For \code{clogit} and \code{nn} fits, \code{predict()} passes
+predictor of each row, event minus control; for a risk-set fit it takes
+long data and returns the linear predictor of each case or control row.
+Further arguments go to \code{\link[mgcv:predict.gam]{mgcv::predict.gam()}}. For \code{clogit} and \code{nn} fits, \code{predict()} passes
 its arguments to the fitted model's own method.
 }
 \description{
@@ -93,7 +95,13 @@ Two estimation backends are provided:
 design (Boschi, Lerner & Wit 2025): the response is a constant 1 and the
 linear predictor is built from event-minus-control differences. Supports
 smooth time-varying (\code{tv}), non-linear (\code{nl}) and time-varying
-non-linear (\code{tvnl}) effects via \code{\link[mgcv:gam]{mgcv::gam()}}.}
+non-linear (\code{tvnl}) effects via \code{\link[mgcv:gam]{mgcv::gam()}}. Long data with several
+controls per case are instead fitted on every control with mgcv's
+\code{\link[mgcv:coxph]{mgcv::cox.ph()}} family: the stratified partial likelihood with one
+stratum per case and its controls, which with one event per stratum is
+the exact conditional logistic likelihood (for linear terms it equals
+\code{clogit}). Smooth and random-effect terms are then evaluated at each
+row's own covariate values and time (see \emph{Risk-set fits}).}
 \item{\code{"clogit"}}{Conditional logistic regression on a case-k-control
 design via \code{\link[survival:clogit]{survival::clogit()}} (linear terms only). The case/control
 strata are taken from \code{stratum}, or derived as \code{cumsum(case == 1)} when
@@ -151,6 +159,26 @@ by value, and any other value is an error.
 \code{\link[survival:clogit]{survival::clogit()}}. For \code{gam} it must name a column, \code{offset(o)}, which is
 resolved like a linear term (an event-minus-control difference: column \code{o},
 else \code{d_o}, else \code{o_ev - o_nv}). The \code{nn} method does not take offsets.
+}
+
+\section{Risk-set fits}{
+
+When \code{method = "gam"} receives long data (a 0/1 indicator column \code{event} or
+\code{IS_OBSERVED}, or the column named by \code{case}) in which some stratum has more
+than one control, \code{rem()} fits the model on every row with
+\code{mgcv::gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)}, a
+constant \code{t}, rather than widening the data. Each row holds its own values:
+a linear term \code{x} reads column \code{x}, \code{nl(x)} is \code{s(x)} (on \code{transform_x} when
+present), \code{tv(x)} is \code{s(time, by = x)} at the row's own time (so
+time-shifted controls need no special columns), \code{tvnl(x)} is \code{te(time, x)}
+(on \code{transformed_time} when present), \code{re(x)} is \code{s(x, bs = "re")}, and
+\code{offset(o)} reads column \code{o}. Using every control lowers the variance of the
+estimates relative to the one-control fit; the cost is time, since the
+cox.ph family is slower than the logistic fit on wide data. A stratum with
+more than one event is handled with the Breslow approximation (with a
+warning); a stratum without an event contributes nothing. \code{\link[=gof_rem]{gof_rem()}} does
+not take these fits. Long data with one control per case are widened and
+fitted as before.
 }
 
 \section{Column resolution}{
