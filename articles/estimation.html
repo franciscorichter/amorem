@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">amorem</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -97,8 +97,8 @@ reshapes it to the wide case-1-control form).</li>
 <strong><code><a href="../reference/rem.html">rem()</a></code></strong> — the unified fitter for
 (already preprocessed) case-control data: a conditional-logit backend
 for case-k-control designs and a <code>gam</code> backend for
-case-1-control, with linear / TV / NL / TVNL effects and
-<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> / <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> / <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>
+case-1-control and case-k-control, with linear / TV / NL / TVNL effects
+and <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> / <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> / <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>
 methods.</li>
 <li>
 <strong><code>compare_models*</code> helpers</strong> evaluate a
@@ -220,7 +220,15 @@ non-linear, or time-varying-non-linear smooth, or <code>re(x)</code> for
 an actor (or other grouping) random effect —
 <code>s(cbind(x_ev, x_nv), by = c(1, -1), bs = "re")</code>, the matched
 event/control random effect (identified when the event and control
-differ on <code>x</code>).</li>
+differ on <code>x</code>). Given a long <strong>case-k-control</strong>
+table with <code>k &gt; 1</code>, the same formula is fitted on every
+control through mgcv’s <code>cox.ph</code> family
+(<code>gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)</code>,
+a stratified partial likelihood): for linear terms it equals
+<code>clogit</code>, and smooth terms are evaluated at each row’s own
+values. The extra controls lower the variance of the fitted curves; the
+cox.ph fit is slower than the one-control fit, so for long logs widening
+to one control stays the fast option.</li>
 </ul>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># case-20-control conditional logit (e.g. an eventnet-preprocessed log)</span></span>
@@ -232,6 +240,11 @@ differ on <code>x</code>).</li>
 <span><span class="va">w</span>    <span class="op">&lt;-</span> <span class="fu"><a href="../reference/widen_case_control.html">widen_case_control</a></span><span class="op">(</span><span class="va">lesmis</span>, stratum <span class="op">=</span> <span class="st">"EVENT_INTERVAL"</span><span class="op">)</span></span>
 <span><span class="va">fit1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/rem.html">rem</a></span><span class="op">(</span><span class="op">~</span> <span class="fu">nl</span><span class="op">(</span><span class="va">dyadic.activity</span><span class="op">)</span>, data <span class="op">=</span> <span class="va">w</span>, method <span class="op">=</span> <span class="st">"gam"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit1</span><span class="op">)</span>            <span class="co"># the fitted smooth panel</span></span>
+<span></span>
+<span><span class="co"># the same smooth on all 20 controls of each case (cox.ph risk-set fit)</span></span>
+<span><span class="va">fit20s</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/rem.html">rem</a></span><span class="op">(</span><span class="op">~</span> <span class="fu">nl</span><span class="op">(</span><span class="va">dyadic.activity</span><span class="op">)</span>, data <span class="op">=</span> <span class="va">lesmis</span>, method <span class="op">=</span> <span class="st">"gam"</span>,</span>
+<span>              case <span class="op">=</span> <span class="st">"IS_OBSERVED"</span>, stratum <span class="op">=</span> <span class="st">"EVENT_INTERVAL"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit20s</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># neural conditional logit on the same long case-control log</span></span>
 <span><span class="va">fitnn</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/rem.html">rem</a></span><span class="op">(</span><span class="va">IS_OBSERVED</span> <span class="op">~</span> <span class="va">individual.activity</span> <span class="op">+</span> <span class="va">dyadic.activity</span>,</span>

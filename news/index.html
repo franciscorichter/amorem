@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">amorem</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -49,7 +49,15 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.3.0" id="amorem-130">amorem 1.3.0<a class="anchor" aria-label="anchor" href="#amorem-130"></a></h2>
+<h2 class="pkg-version" data-toc-text="development version" id="amorem-development-version">amorem (development version)<a class="anchor" aria-label="anchor" href="#amorem-development-version"></a></h2>
+<div class="section level3">
+<h3 id="new-features-development-version">New features<a class="anchor" aria-label="anchor" href="#new-features-development-version"></a></h3>
+<ul><li>
+<strong><code>rem(method = "gam")</code> uses every control.</strong> Given long case-control data in which a case has more than one control, <code><a href="../reference/rem.html">rem()</a></code> used to widen the data, keep the first control of each stratum and warn. It now fits the model on every row through mgcv’s <code>cox.ph</code> family, the stratified partial likelihood <code>gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)</code> with one stratum per case and its controls (suggested by Ernst Wit). With one event per stratum this is the exact conditional logistic likelihood: for linear terms the estimates and standard errors equal <code>method = "clogit"</code>, and unlike <code>clogit</code> the fit takes <code>nl()</code>, <code>tv()</code>, <code>tvnl()</code> and <code>re()</code> terms, each evaluated at the row’s own covariate values and time. In a simulation with five controls per case (1,500 events, 20 replicates) the error of a fitted sin(2x) effect fell from 0.094 with one control to 0.067 with all five. The cox.ph fit is slower (about 90 s for 20,000 cases with five controls each and linear terms), so wide one-control data still give the fast fit. The fit has <code>design = "risk_set"</code>; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> takes long data and returns each row’s linear predictor; <code><a href="../reference/gof_rem.html">gof_rem()</a></code> does not take these fits. The <code>case</code> argument now also marks long input to the <code>gam</code> method.</li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.3.0" id="amorem-130">amorem 1.3.0<a class="anchor" aria-label="anchor" href="#amorem-130"></a></h2><p class="text-muted">CRAN release: 2026-11-29</p>
 <div class="section level3">
 <h3 id="changes-in-behaviour-1-3-0">Changes in behaviour<a class="anchor" aria-label="anchor" href="#changes-in-behaviour-1-3-0"></a></h3>
 <ul><li><p><strong>Four event logs are no longer shipped</strong>: <code>classroom_events</code>, <code>classroom_actors</code>, <code>social_evolution_calls</code>, <code>social_evolution_actors</code>, <code>social_evolution_friendship</code>, <code>college_msg</code> and <code>email_eu_core</code>. Their sources state no licence for the data (and the Social Evolution release asks users not to redistribute it), so a CRAN package cannot redistribute them. The new <code>fetch_dataset("&lt;name&gt;")</code> downloads each from its source (the networkDynamic and goldfish repositories, pinned to a commit, and SNAP), checks the file’s MD5 sum, builds the table that earlier versions shipped (identical objects) and caches it in <code>tools::R_user_dir("amorem", "cache")</code>. Replace <code>data(classroom_events)</code> with <code>classroom_events &lt;- fetch_dataset("classroom_events")</code>.</p></li>

@@ -1,6 +1,36 @@
 # Changelog
 
+## amorem (development version)
+
+### New features
+
+- **`rem(method = "gam")` uses every control.** Given long case-control
+  data in which a case has more than one control,
+  [`rem()`](https://franciscorichter.github.io/amorem/reference/rem.md)
+  used to widen the data, keep the first control of each stratum and
+  warn. It now fits the model on every row through mgcv’s `cox.ph`
+  family, the stratified partial likelihood
+  `gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)` with
+  one stratum per case and its controls (suggested by Ernst Wit). With
+  one event per stratum this is the exact conditional logistic
+  likelihood: for linear terms the estimates and standard errors equal
+  `method = "clogit"`, and unlike `clogit` the fit takes `nl()`, `tv()`,
+  `tvnl()` and `re()` terms, each evaluated at the row’s own covariate
+  values and time. In a simulation with five controls per case (1,500
+  events, 20 replicates) the error of a fitted sin(2x) effect fell from
+  0.094 with one control to 0.067 with all five. The cox.ph fit is
+  slower (about 90 s for 20,000 cases with five controls each and linear
+  terms), so wide one-control data still give the fast fit. The fit has
+  `design = "risk_set"`;
+  [`predict()`](https://rdrr.io/r/stats/predict.html) takes long data
+  and returns each row’s linear predictor;
+  [`gof_rem()`](https://franciscorichter.github.io/amorem/reference/gof_rem.md)
+  does not take these fits. The `case` argument now also marks long
+  input to the `gam` method.
+
 ## amorem 1.3.0
+
+CRAN release: 2026-11-29
 
 ### Changes in behaviour
 

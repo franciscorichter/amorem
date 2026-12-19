@@ -15,7 +15,7 @@ compare_models_global(), which couple feature computation and fitting."><meta pr
 
     <a class="navbar-brand me-2" href="../index.html">amorem</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -95,10 +95,9 @@ intended to supersede <code><a href="compare_models.html">compare_models()</a></
 <code>gam</code> method; long with a case indicator and stratum for <code>clogit</code>). For
 <code>method = "gam"</code>, long case-control input (a <code>event</code>/<code>IS_OBSERVED</code>
 indicator with control rows) is detected and widened automatically via
-<code><a href="widen_case_control.html">widen_case_control()</a></code>, with a message. The <code>gam</code> design pairs each case
-with one control, so widening keeps the first control of each stratum;
-when a stratum has several controls <code>rem()</code> warns, and
-<code>method = "clogit"</code> uses them all.</p></dd>
+<code><a href="widen_case_control.html">widen_case_control()</a></code>, with a message, when each case has one control;
+when some case has several controls the data are fitted in long form on
+every control (see <em>Risk-set fits</em>).</p></dd>
 
 
 <dt id="arg-method">method<a class="anchor" aria-label="anchor" href="#arg-method"></a></dt>
@@ -106,14 +105,15 @@ when a stratum has several controls <code>rem()</code> warns, and
 
 
 <dt id="arg-case">case<a class="anchor" aria-label="anchor" href="#arg-case"></a></dt>
-<dd><p>Optional name of the 0/1 event-indicator column for the <code>clogit</code>
-and <code>nn</code> backends. If <code>NULL</code> (default), the indicator is taken from the
-formula's left-hand side (e.g. <code>event ~ x</code>). Ignored by the <code>gam</code> method.</p></dd>
+<dd><p>Optional name of the 0/1 event-indicator column. For <code>clogit</code>
+and <code>nn</code>, if <code>NULL</code> (default) the indicator is taken from the formula's
+left-hand side (e.g. <code>event ~ x</code>). For <code>gam</code>, it marks the data as long
+case-control input; if <code>NULL</code>, a column <code>event</code> or <code>IS_OBSERVED</code> does.</p></dd>
 
 
 <dt id="arg-stratum">stratum<a class="anchor" aria-label="anchor" href="#arg-stratum"></a></dt>
 <dd><p>Name of the column grouping each case with its controls,
-for <code>clogit</code> and <code>nn</code>. When <code>NULL</code>, a column named <code>stratum</code> (as written
+for <code>clogit</code>, <code>nn</code> and long input to <code>gam</code>. When <code>NULL</code>, a column named <code>stratum</code> (as written
 by <code><a href="sample_non_events.html">sample_non_events()</a></code>) is used if present; otherwise the strata are
 derived as <code>cumsum(case == 1)</code>.</p></dd>
 
@@ -160,13 +160,15 @@ hyper-parameters for <code>method = "nn"</code>. Ignored by the other backends.<
 the <code>method</code>, the original <code>formula</code>, the parsed <code>terms</code>, the number of
 rows used by the fit <code>n</code> and, for <code>gam</code> and <code>clogit</code>, the logical vector
 <code>rows</code> marking which rows of <code>data</code> (after widening, for <code>gam</code>) the fit
-used. <code>clogit</code> and <code>nn</code> fits also store the resolved event-indicator
-column <code>case</code> and the <code>stratum</code> argument. Has <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code>, <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code>,
+used. <code>clogit</code> and <code>nn</code> fits, and <code>gam</code> risk-set fits, also store the
+resolved event-indicator column <code>case</code> and the <code>stratum</code> argument; a
+risk-set fit has <code>design = "risk_set"</code>. Has <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code>, <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code>,
 <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>, <code><a href="https://rdrr.io/r/stats/logLik.html" class="external-link">logLik()</a></code> and <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> methods. For <code>gam</code> fits,
 <code>predict(fit, newdata)</code> takes wide data in the form <code>rem()</code> accepts
 (the columns named in <em>Column resolution</em>) and returns the linear
-predictor of each row, event minus control; further arguments go to
-<code><a href="https://rdrr.io/pkg/mgcv/man/predict.gam.html" class="external-link">mgcv::predict.gam()</a></code>. For <code>clogit</code> and <code>nn</code> fits, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> passes
+predictor of each row, event minus control; for a risk-set fit it takes
+long data and returns the linear predictor of each case or control row.
+Further arguments go to <code><a href="https://rdrr.io/pkg/mgcv/man/predict.gam.html" class="external-link">mgcv::predict.gam()</a></code>. For <code>clogit</code> and <code>nn</code> fits, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> passes
 its arguments to the fitted model's own method.</p>
     </div>
     <div class="section level2">
@@ -176,7 +178,13 @@ its arguments to the fitted model's own method.</p>
 design (Boschi, Lerner &amp; Wit 2025): the response is a constant 1 and the
 linear predictor is built from event-minus-control differences. Supports
 smooth time-varying (<code>tv</code>), non-linear (<code>nl</code>) and time-varying
-non-linear (<code>tvnl</code>) effects via <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code>.</p></dd>
+non-linear (<code>tvnl</code>) effects via <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code>. Long data with several
+controls per case are instead fitted on every control with mgcv's
+<code><a href="https://rdrr.io/pkg/mgcv/man/coxph.html" class="external-link">mgcv::cox.ph()</a></code> family: the stratified partial likelihood with one
+stratum per case and its controls, which with one event per stratum is
+the exact conditional logistic likelihood (for linear terms it equals
+<code>clogit</code>). Smooth and random-effect terms are then evaluated at each
+row's own covariate values and time (see <em>Risk-set fits</em>).</p></dd>
 
 <dt><code>"clogit"</code></dt>
 <dd><p>Conditional logistic regression on a case-k-control
@@ -236,6 +244,27 @@ by value, and any other value is an error.</p>
 <code><a href="https://rdrr.io/pkg/survival/man/clogit.html" class="external-link">survival::clogit()</a></code>. For <code>gam</code> it must name a column, <code>offset(o)</code>, which is
 resolved like a linear term (an event-minus-control difference: column <code>o</code>,
 else <code>d_o</code>, else <code>o_ev - o_nv</code>). The <code>nn</code> method does not take offsets.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="risk-set-fits">Risk-set fits<a class="anchor" aria-label="anchor" href="#risk-set-fits"></a></h2>
+
+
+<p>When <code>method = "gam"</code> receives long data (a 0/1 indicator column <code>event</code> or
+<code>IS_OBSERVED</code>, or the column named by <code>case</code>) in which some stratum has more
+than one control, <code>rem()</code> fits the model on every row with
+<code>mgcv::gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)</code>, a
+constant <code>t</code>, rather than widening the data. Each row holds its own values:
+a linear term <code>x</code> reads column <code>x</code>, <code>nl(x)</code> is <code>s(x)</code> (on <code>transform_x</code> when
+present), <code>tv(x)</code> is <code>s(time, by = x)</code> at the row's own time (so
+time-shifted controls need no special columns), <code>tvnl(x)</code> is <code>te(time, x)</code>
+(on <code>transformed_time</code> when present), <code>re(x)</code> is <code>s(x, bs = "re")</code>, and
+<code>offset(o)</code> reads column <code>o</code>. Using every control lowers the variance of the
+estimates relative to the one-control fit; the cost is time, since the
+cox.ph family is slower than the logistic fit on wide data. A stratum with
+more than one event is handled with the Breslow approximation (with a
+warning); a stratum without an event contributes nothing. <code><a href="gof_rem.html">gof_rem()</a></code> does
+not take these fits. Long data with one control per case are widened and
+fitted as before.</p>
     </div>
     <div class="section level2">
     <h2 id="column-resolution">Column resolution<a class="anchor" aria-label="anchor" href="#column-resolution"></a></h2>

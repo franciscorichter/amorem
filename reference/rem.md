@@ -41,9 +41,9 @@ rem(
   `method = "gam"`, long case-control input (a `event`/`IS_OBSERVED`
   indicator with control rows) is detected and widened automatically via
   [`widen_case_control()`](https://franciscorichter.github.io/amorem/reference/widen_case_control.md),
-  with a message. The `gam` design pairs each case with one control, so
-  widening keeps the first control of each stratum; when a stratum has
-  several controls `rem()` warns, and `method = "clogit"` uses them all.
+  with a message, when each case has one control; when some case has
+  several controls the data are fitted in long form on every control
+  (see *Risk-set fits*).
 
 - method:
 
@@ -51,15 +51,17 @@ rem(
 
 - case:
 
-  Optional name of the 0/1 event-indicator column for the `clogit` and
-  `nn` backends. If `NULL` (default), the indicator is taken from the
-  formula's left-hand side (e.g. `event ~ x`). Ignored by the `gam`
-  method.
+  Optional name of the 0/1 event-indicator column. For `clogit` and
+  `nn`, if `NULL` (default) the indicator is taken from the formula's
+  left-hand side (e.g. `event ~ x`). For `gam`, it marks the data as
+  long case-control input; if `NULL`, a column `event` or `IS_OBSERVED`
+  does.
 
 - stratum:
 
-  Name of the column grouping each case with its controls, for `clogit`
-  and `nn`. When `NULL`, a column named `stratum` (as written by
+  Name of the column grouping each case with its controls, for `clogit`,
+  `nn` and long input to `gam`. When `NULL`, a column named `stratum`
+  (as written by
   [`sample_non_events()`](https://franciscorichter.github.io/amorem/reference/sample_non_events.md))
   is used if present; otherwise the strata are derived as
   `cumsum(case == 1)`.
@@ -110,8 +112,9 @@ An object of class `"amorem_rem"`: a list with the fitted model
 (`$fit`), the `method`, the original `formula`, the parsed `terms`, the
 number of rows used by the fit `n` and, for `gam` and `clogit`, the
 logical vector `rows` marking which rows of `data` (after widening, for
-`gam`) the fit used. `clogit` and `nn` fits also store the resolved
-event-indicator column `case` and the `stratum` argument. Has
+`gam`) the fit used. `clogit` and `nn` fits, and `gam` risk-set fits,
+also store the resolved event-indicator column `case` and the `stratum`
+argument; a risk-set fit has `design = "risk_set"`. Has
 [`summary()`](https://rdrr.io/r/base/summary.html),
 [`coef()`](https://rdrr.io/r/stats/coef.html),
 [`plot()`](https://rdrr.io/r/graphics/plot.default.html),
@@ -119,8 +122,9 @@ event-indicator column `case` and the `stratum` argument. Has
 [`predict()`](https://rdrr.io/r/stats/predict.html) methods. For `gam`
 fits, `predict(fit, newdata)` takes wide data in the form `rem()`
 accepts (the columns named in *Column resolution*) and returns the
-linear predictor of each row, event minus control; further arguments go
-to
+linear predictor of each row, event minus control; for a risk-set fit it
+takes long data and returns the linear predictor of each case or control
+row. Further arguments go to
 [`mgcv::predict.gam()`](https://rdrr.io/pkg/mgcv/man/predict.gam.html).
 For `clogit` and `nn` fits,
 [`predict()`](https://rdrr.io/r/stats/predict.html) passes its arguments
@@ -137,7 +141,14 @@ Two estimation backends are provided:
   predictor is built from event-minus-control differences. Supports
   smooth time-varying (`tv`), non-linear (`nl`) and time-varying
   non-linear (`tvnl`) effects via
-  [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html).
+  [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html). Long data with
+  several controls per case are instead fitted on every control with
+  mgcv's [`mgcv::cox.ph()`](https://rdrr.io/pkg/mgcv/man/coxph.html)
+  family: the stratified partial likelihood with one stratum per case
+  and its controls, which with one event per stratum is the exact
+  conditional logistic likelihood (for linear terms it equals `clogit`).
+  Smooth and random-effect terms are then evaluated at each row's own
+  covariate values and time (see *Risk-set fits*).
 
 - `"clogit"`:
 
@@ -213,6 +224,27 @@ on the rows of `data`, as in
 For `gam` it must name a column, `offset(o)`, which is resolved like a
 linear term (an event-minus-control difference: column `o`, else `d_o`,
 else `o_ev - o_nv`). The `nn` method does not take offsets.
+
+## Risk-set fits
+
+When `method = "gam"` receives long data (a 0/1 indicator column `event`
+or `IS_OBSERVED`, or the column named by `case`) in which some stratum
+has more than one control, `rem()` fits the model on every row with
+`mgcv::gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)`,
+a constant `t`, rather than widening the data. Each row holds its own
+values: a linear term `x` reads column `x`, `nl(x)` is `s(x)` (on
+`transform_x` when present), `tv(x)` is `s(time, by = x)` at the row's
+own time (so time-shifted controls need no special columns), `tvnl(x)`
+is `te(time, x)` (on `transformed_time` when present), `re(x)` is
+`s(x, bs = "re")`, and `offset(o)` reads column `o`. Using every control
+lowers the variance of the estimates relative to the one-control fit;
+the cost is time, since the cox.ph family is slower than the logistic
+fit on wide data. A stratum with more than one event is handled with the
+Breslow approximation (with a warning); a stratum without an event
+contributes nothing.
+[`gof_rem()`](https://franciscorichter.github.io/amorem/reference/gof_rem.md)
+does not take these fits. Long data with one control per case are
+widened and fitted as before.
 
 ## Column resolution
 

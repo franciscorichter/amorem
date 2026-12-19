@@ -12,7 +12,8 @@
 2.  **[`rem()`](https://franciscorichter.github.io/amorem/reference/rem.md)**
     — the unified fitter for (already preprocessed) case-control data: a
     conditional-logit backend for case-k-control designs and a `gam`
-    backend for case-1-control, with linear / TV / NL / TVNL effects and
+    backend for case-1-control and case-k-control, with linear / TV / NL
+    / TVNL effects and
     [`summary()`](https://rdrr.io/r/base/summary.html) /
     [`coef()`](https://rdrr.io/r/stats/coef.html) /
     [`plot()`](https://rdrr.io/r/graphics/plot.default.html) methods.
@@ -146,7 +147,15 @@ from feature computation. It has three backends:
   grouping) random effect —
   `s(cbind(x_ev, x_nv), by = c(1, -1), bs = "re")`, the matched
   event/control random effect (identified when the event and control
-  differ on `x`).
+  differ on `x`). Given a long **case-k-control** table with `k > 1`,
+  the same formula is fitted on every control through mgcv’s `cox.ph`
+  family
+  (`gam(cbind(t, stratum) ~ ..., family = cox.ph, weights = event)`, a
+  stratified partial likelihood): for linear terms it equals `clogit`,
+  and smooth terms are evaluated at each row’s own values. The extra
+  controls lower the variance of the fitted curves; the cox.ph fit is
+  slower than the one-control fit, so for long logs widening to one
+  control stays the fast option.
 
 ``` r
 
@@ -159,6 +168,11 @@ coef(fit20); summary(fit20)
 w    <- widen_case_control(lesmis, stratum = "EVENT_INTERVAL")
 fit1 <- rem(~ nl(dyadic.activity), data = w, method = "gam")
 plot(fit1)            # the fitted smooth panel
+
+# the same smooth on all 20 controls of each case (cox.ph risk-set fit)
+fit20s <- rem(~ nl(dyadic.activity), data = lesmis, method = "gam",
+              case = "IS_OBSERVED", stratum = "EVENT_INTERVAL")
+plot(fit20s)
 
 # neural conditional logit on the same long case-control log
 fitnn <- rem(IS_OBSERVED ~ individual.activity + dyadic.activity,
